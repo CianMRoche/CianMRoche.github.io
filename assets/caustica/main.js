@@ -1412,7 +1412,11 @@ function loadConfigFromYaml(yaml) {
       state.lastFermatSource = null;
     }
     _applyPaneLayout(cfg);   // last: each pane starts from the settings above
-    if (typeof cfg.obsCard === 'boolean') _obsCardOpen = cfg.obsCard;
+    // A phone shows one view: say where the other one went.
+    const _otherMode = _panes[1 - _focusPane] && _paneMode(1 - _focusPane);
+    if (!_splitAllowed() && _otherMode != null)
+      showToast(`This scene has two views. Use the view menu to switch to ${_VIZ_NAMES[_otherMode]}.`, 5000);
+    _obsCardOpen = cfg.obsCard === true;   // hidden unless the config shows it
     const _vizSel = document.getElementById('sl-viz-mode');
     if (_vizSel) _vizSel.value = state.vizMode;
     glCanvas?.classList.toggle('sl-viz-active', !isLightView(state.vizMode));
@@ -1502,7 +1506,7 @@ function hybridPartControls(part, kind) {
 // Brief transient message centered over the image stage; auto-dismisses. Reuses a
 // single element so rapid calls just refresh the text and restart the timer.
 let _toastTimer = null;
-function showToast(msg) {
+function showToast(msg, ms = 2200) {
   let el = document.getElementById('sl-toast');
   if (!el) {
     el = document.createElement('div');
@@ -1513,7 +1517,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add('sl-toast-show');
   if (_toastTimer) clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(() => el.classList.remove('sl-toast-show'), 2200);
+  _toastTimer = setTimeout(() => el.classList.remove('sl-toast-show'), ms);
 }
 
 function addPlane(z) {
@@ -2021,7 +2025,7 @@ function buildDOM() {
           <button class="sl-menu-item" role="menuitem" data-fwd="sl-load-config">Load config</button>
           <a class="sl-menu-item" role="menuitem" href="/caustica-documentation/" target="_blank" rel="noopener">Docs</a>
           <button class="sl-menu-item" role="menuitem" data-fwd="sl-demo">Tour</button>
-          <button class="sl-menu-item" role="menuitem" data-fwd="sl-kbd-btn">Keyboard shortcuts</button>
+          <button class="sl-menu-item sl-keyhint" role="menuitem" data-fwd="sl-kbd-btn">Keyboard shortcuts</button>
           <button class="sl-menu-item" role="menuitem" data-fwd="sl-present-btn">Full screen</button>
         </div>
       </div>
@@ -3641,7 +3645,8 @@ function _isSplit() { return _splitAllowed() && _panes.length > 1; }
 // Each pane's tabs (view codes, '-' for a blank tab) and its active tab, the
 // focused pane, the unlinked groups, and the other pane's own values of the
 // per-view settings as `key=value` pairs (the top-level keys hold the focused
-// pane's). An older config without these keys leaves the layout as it is.
+// pane's). A config without these keys (most presets, older files) gets the
+// default layout, one view of its vizMode, like any other missing setting.
 function _paneLayoutYaml() {
   let y = '';
   _panes.forEach((p, i) => {
@@ -3660,7 +3665,13 @@ function _paneLayoutYaml() {
   return y;
 }
 function _applyPaneLayout(cfg) {
-  if (cfg.pane0Tabs === undefined || cfg.pane0Tabs === null) return;
+  if (cfg.pane0Tabs === undefined || cfg.pane0Tabs === null) {
+    for (const g of LINK_GROUPS) _link[g.key] = true;
+    _panes.length = 0;
+    _panes.push({ tabs: [state.vizMode], active: 0, own: Object.fromEntries(_paneKeys().map(k => [k, state[k]])) });
+    _focusPane = 0;
+    return;
+  }
   const valid = new Set(VIZ_CYCLE);
   const panes = [];
   for (const i of [0, 1]) {
@@ -3709,11 +3720,22 @@ function _withView(mode, fn) {
 
 // Fold a state.vizMode set from elsewhere (a config load, the phone's view menu)
 // into the focused pane: activate that view's tab if the pane has one, else
-// retitle the active tab. Phones show pane 0 only.
+// retitle the active tab. Phones show pane 0 only, so there the focused pane is
+// kept first, and a view the other pane is showing brings that pane forward with
+// its own settings (a two-view preset's zoomed, unlinked second view, say).
 // Returns whether anything changed.
+function _swapPanes() {
+  [_panes[0], _panes[1]] = [_panes[1], _panes[0]];
+  _focusPane = 1 - _focusPane;
+}
 function _reconcilePanes() {
   let changed = false;
-  if (!_splitAllowed() && _focusPane !== 0) { _setFocus(0); state.vizMode = _paneMode(0); changed = true; }
+  if (!_splitAllowed() && _panes.length > 1) {
+    if (_focusPane !== 0) { _swapPanes(); changed = true; }
+    if (_paneMode(0) !== state.vizMode && _paneMode(1) === state.vizMode) {
+      _setFocus(1); _swapPanes(); changed = true;
+    }
+  }
   const p = _panes[_focusPane];
   if (p.tabs[p.active] === state.vizMode) return changed;
   const i = p.tabs.indexOf(state.vizMode);
@@ -6457,7 +6479,7 @@ function observationSectionHtml() {
 function obsMaskNote() {
   const n = state.obs.objects.filter(o => !o.hidden).length;
   if (!state.obs.objects.length)
-    return state.obsCanvas ? 'No masks. Add one with <b>+ Mask</b> or key <b>4</b>, e.g. over the lens galaxy.'
+    return state.obsCanvas ? 'No masks. Add one with <b>+ Mask</b><span class="sl-keyhint"> or key <b>4</b></span>, e.g. over the lens galaxy.'
                            : 'Masks need an observation to cut.';
   const over = n > MAX_MASKS ? ` Only the first ${MAX_MASKS} are applied.` : '';
   return `${n} of ${state.obs.objects.length} on.${over}`;
@@ -6491,7 +6513,7 @@ function fieldColorSectionHtml() {
   return `
       <div class="sl-hybrid-section">
         <div class="sl-view-hdr">
-          <span class="sl-panel-title" style="flex:1">Field</span>
+          <span class="sl-panel-title" style="flex:1">Field color</span>
           <input type="color" id="sl-bg-color" class="sl-color-input" value="${_bgColorDisplay()}"
                  style="flex:0 0 auto;width:44px;height:22px" title="Colour of the empty field behind the lensed image and behind (or around) the background picture">
           <button class="sl-rec-mini-btn" id="sl-bg-match" ${_matchablePastedCanvas() ? '' : 'disabled'}
@@ -6559,7 +6581,7 @@ function backgroundSectionHtml() {
           </button>
           ${infoSection('sl-bg-info', `
             A decorative picture behind the lensed image, framed to the panel. It replaces the empty field and sits behind the lensed light, which covers it where the image is bright. The picture looks the same in either theme; every other plot element still follows the light / dark theme (<b>D</b>) as usual. An observed image to compare against or delens goes under <b>Observation</b> instead, which places it on the sky.<br><br>
-            The empty field around the picture (and the margins a <b>Contain</b> fit leaves over) is the <b>Field</b> color, set under <b>Colors</b>.<br><br>
+            The empty field around the picture (and the margins a <b>Contain</b> fit leaves over) is the <b>Field color</b>, set under <b>Colors</b>.<br><br>
             <b>Fit</b>: the image panel is square. <b>Cover</b> fills it and crops the long axis, <b>Contain</b> fits the whole image and leaves the rest empty, <b>Stretch</b> distorts it to the square, <b>Tile</b> fits it and mirror-repeats to fill.<br><br>
             <b>Zoom</b> and <b>Offset X / Y</b> then frame it by hand (offsets are in half-panel widths). <b>Brightness</b> fades the picture toward the empty field (0) or past its supplied brightness (above 1). <b>Edge blend</b> fades it into the field over a band along its edges, up to 0.4 of its shorter side. <b>Zoom with FOV</b> pins the backdrop to the sky instead of the viewport, so zooming the field magnifies it too.<br><br>
             The eye button takes the picture off the plot without unloading it. Config files save the framing, and the file name only for the images shipped with the site; a picture you upload yourself is not saved.`)}
@@ -6672,20 +6694,16 @@ function renderViewPanel() {
             <b>Time delays</b>: arrival times of point-source images, in days. Needs a point source behind a lens.`)}
         </div>
         <div class="sl-hybrid-body" style="display:block;padding:6px 2px 2px">
+          <!-- One grid, so the toggles pack two to a row whichever are hidden
+               (Positions is phone-only; on a computer it is a tab-strip toggle). -->
           <div class="sl-checkbox-row">
             <label><input type="checkbox" id="sl-show-legend"  ${state.showLegend ?'checked':''}> Legend</label>
             <label class="${state.showLegend?'':'sl-label-disabled'}" title="Translucent panel behind the legend"><input type="checkbox" id="sl-legend-bg" ${state.legendBg?'checked':''} ${state.showLegend?'':'disabled'}> Legend BG</label>
-          </div>
-          <div class="sl-checkbox-row">
             <label class="sl-mobile-only"><input type="checkbox" id="sl-show-markers" ${state.showMarkers?'checked':''}> Positions</label>
             <label><input type="checkbox" id="sl-show-scalebar" ${state.showScaleBar?'checked':''}> Scale bar</label>
             <label title="Draw the outline of each object whose own Show shape is on (set per object)"><input type="checkbox" id="sl-show-shapes" ${state.showShapes?'checked':''}> Shapes</label>
-          </div>
-          <div class="sl-checkbox-row">
             <label title="${!_VIZ_COLORBAR[state.vizMode]?'This view has no colorbar; pick a quantity map to use one':''}"><input type="checkbox" id="sl-show-colorbar" ${state.showColorbar?'checked':''} ${!_VIZ_COLORBAR[state.vizMode]?'disabled':''}> Colorbar</label>
             <label title="Whiskers along the direction images are stretched; longer means more distorted"><input type="checkbox" id="sl-show-stretch" ${state.showStretch?'checked':''}> Stretch</label>
-          </div>
-          <div class="sl-checkbox-row">
             <label title="Show or hide the ruler measurements. The ruler itself is in the tool column at the left (key L)."><input type="checkbox" id="sl-show-ruler" ${state.showRuler?'checked':''}> Rulers</label>
             <label class="${tdAvail?'':'sl-label-disabled'}" title="${tdTitle}"><input type="checkbox" id="sl-show-td" ${state.showTimeDelays?'checked':''} ${tdAvail?'':'disabled'}> Time delays</label>
           </div>
@@ -7252,7 +7270,7 @@ function renderExportPanel() {
         <button class="sl-capture-btn ${recState.active ? 'recording' : ''}" id="sl-rec-btn"
                 ${!recState.active && recState.encoding ? 'disabled' : ''}
                 title="${recState.encoding ? 'Preparing the file for download' : 'Shortcut: R'}">${
-                  recState.active ? '■ Stop [R]' : recState.encoding ? '⏳ Encoding…' : '● Record [R]'}</button>
+                  _recBtnLabel()}</button>
       </div>
       <div class="sl-capture-row" style="margin-top:6px">
         <button class="sl-capture-btn" id="sl-svg-btn" ${_withPane(0, lineArtOn) ? '' : 'disabled'}
@@ -9527,14 +9545,19 @@ const recState = {
   svgBg:          true,
 };
 
+// The Record button's label; its [R] key hint is hidden on touch-only devices.
+function _recBtnLabel() {
+  return recState.active ? '■ Stop<span class="sl-keyhint"> [R]</span>'
+       : recState.encoding ? '⏳ Encoding…'
+       : '● Record<span class="sl-keyhint"> [R]</span>';
+}
+
 function updateRecordingIndicator() {
   const dot = document.getElementById('sl-rec-dot');
   if (dot) dot.style.display = recState.active ? '' : 'none';
   const btn = document.getElementById('sl-rec-btn');
   if (btn) {
-    btn.textContent = recState.active ? '■ Stop [R]'
-                    : recState.encoding ? '⏳ Encoding…'
-                    : '● Record [R]';
+    btn.innerHTML = _recBtnLabel();
     btn.classList.toggle('recording', recState.active);
     btn.disabled = !recState.active && !!recState.encoding;
   }
@@ -9839,7 +9862,7 @@ const TOUR_STEPS = [
     },
     arrow: 'right',
     label: 'Placing objects',
-    text: 'Pick <b>L</b>, <b>S</b> or <b>H</b> here (keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>), then click a plane\'s viewer in the drawer to place a <b>Lens</b> that bends light, a <b>Source</b> that emits it, or a <b>Hybrid</b> that does both on that plane, or click the image to place it on the selected plane. Click the lit button again, or press <kbd>Esc</kbd>, to stop placing. The ruler below them (<kbd>L</kbd>) measures distances and angles on the image. Drag objects to move them and click one to edit it; the trash deletes the selected object. The selected plane\'s <b>Redshift</b> box (type a value, or drag sideways on it), <b>Clear</b> (key <kbd>O</kbd>) and <b>Delete</b> (key <kbd>X</kbd>) are at the right end of the drawer. <kbd>[</kbd> and <kbd>]</kbd> step through the planes.',
+    text: 'Pick <b>L</b>, <b>S</b> or <b>H</b> here<span class="sl-keyhint"> (keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>)</span>, then click a plane\'s viewer in the drawer to place a <b>Lens</b> that bends light, a <b>Source</b> that emits it, or a <b>Hybrid</b> that does both on that plane, or click the image to place it on the selected plane. Click the lit button again, or press <kbd>Esc</kbd>, to stop placing. The ruler below them (<kbd>L</kbd>) measures distances and angles on the image. Drag objects to move them and click one to edit it; the trash deletes the selected object. The selected plane\'s <b>Redshift</b> box (type a value, or drag sideways on it), <b>Clear</b> (key <kbd>O</kbd>) and <b>Delete</b> (key <kbd>X</kbd>) are at the right end of the drawer. <kbd>[</kbd> and <kbd>]</kbd> step through the planes.',
   },
   {
     target: '.sl-axis-wrap',
@@ -9855,14 +9878,14 @@ const TOUR_STEPS = [
     onEnter: _tourOpenPlaneSetup,
     arrow: 'left',
     label: 'Plane viewer',
-    text: 'The selected plane is a slice of the sky at its redshift, shown here. The tool column picks what a click on this canvas creates: a <b>Lens</b> that bends light, a <b>Source</b> that emits it, or a <b>Hybrid</b> that does both (keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>). With no tool active a click only selects and drags, so click the highlighted tool again (or press <kbd>Esc</kbd>) to stop placing objects. The <b>‹ ›</b> arrows (or a horizontal swipe on touch) step through the planes; the <b>z</b> field retunes the redshift, <b>Clear</b> (key <kbd>O</kbd>) empties the plane, and <b>Delete</b> (key <kbd>X</kbd>) removes it.',
+    text: 'The selected plane is a slice of the sky at its redshift, shown here. The tool column picks what a click on this canvas creates: a <b>Lens</b> that bends light, a <b>Source</b> that emits it, or a <b>Hybrid</b> that does both<span class="sl-keyhint"> (keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>)</span>. With no tool active a tap only selects and drags, so tap the highlighted tool again<span class="sl-keyhint"> (or press <kbd>Esc</kbd>)</span> to stop placing objects. The <b>‹ ›</b> arrows (or a horizontal swipe on touch) step through the planes; the <b>z</b> field retunes the redshift, <b>Clear</b><span class="sl-keyhint"> (key <kbd>O</kbd>)</span> empties the plane, and <b>Delete</b><span class="sl-keyhint"> (key <kbd>X</kbd>)</span> removes it.',
   },
   {
     target: '#sl-obj-panel',
     onEnter: () => { _tourSetTab(window.innerWidth <= 640 ? 'object' : 'scene'); },
     arrow: 'left',
     label: 'Object controls',
-    text: 'Select any object to edit it here. The dropdown sets the objects mass or light profile shape. The <b>ⓘ</b> button explains each parameter for a given profile, and <kbd>H</kbd> can be used to hide the selected object temporarily.',
+    text: 'Select any object to edit it here. The dropdown sets the objects mass or light profile shape. The <b>ⓘ</b> button explains each parameter for a given profile, and the eye button<span class="sl-keyhint"> (or <kbd>H</kbd>)</span> hides the selected object temporarily.',
   },
   {
     target: '#sl-image-wrap',
@@ -9882,8 +9905,8 @@ const TOUR_STEPS = [
     },
     arrow: 'right',
     label: 'Critical curves',
-    text: 'The <b>Critical curves</b> are where magnification formally diverges, and the <b>caustics</b> are the critical curves mapped onto the source plane. Press <kbd>C</kbd> to toggle them, or use the toggles above the image or the <b>Overlays</b> panel.',
-    mobileText: 'The <b>Critical curves</b> are where magnification formally diverges, and the <b>caustics</b> are the critical curves mapped onto the source plane. Press <kbd>C</kbd> to toggle them, use the chips beside the view dropdown, or the View tab.',
+    text: 'The <b>Critical curves</b> are where magnification formally diverges, and the <b>caustics</b> are the critical curves mapped onto the source plane. Press <kbd>C</kbd> to toggle them, or use the toggles at the right end of the view\'s tab strip.',
+    mobileText: 'The <b>Critical curves</b> are where magnification formally diverges, and the <b>caustics</b> are the critical curves mapped onto the source plane. Toggle them with the chips beside the view dropdown<span class="sl-keyhint"> or key <kbd>C</kbd></span>.',
   },
   {
     target: '.sl-tabbar[data-pane="0"]',
@@ -9935,7 +9958,7 @@ const TOUR_STEPS = [
     onEnter: () => { _tourSetTab('export'); },
     arrow: 'left',
     label: 'Export tab',
-    text: 'Export saves pictures, movies, and data. <b>Live</b> recording captures whatever you do as a WebM or GIF (key <kbd>R</kbd> starts and stops it); <b>Programmatic</b> animates objects between set start and end positions; Save PNG grabs a still. The <b>Data</b> section exports critical curves, caustics, and point-source image positions as CSV.',
+    text: 'Export saves pictures, movies, and data. <b>Live</b> recording captures whatever you do as a WebM or GIF<span class="sl-keyhint"> (key <kbd>R</kbd> starts and stops it)</span>; <b>Programmatic</b> animates objects between set start and end positions; Save PNG grabs a still. The <b>Data</b> section exports critical curves, caustics, and point-source image positions as CSV.',
   },
   {
     target: '.sl-cat-btn[data-cat="settings"]',
@@ -9951,6 +9974,7 @@ const TOUR_STEPS = [
     arrow: 'below',
     label: 'Ready to explore',
     text: 'That is the tour. Everything else lives in this top bar: <b>undo / redo</b> for scene edits, the <b>preset</b> dropdown for ready-made scenes, <b>Save / Load</b> for YAML configurations, <b>Docs</b> for all the physics, <b>Tour</b> to replay this walkthrough, <kbd>?</kbd> for every keyboard shortcut, and the <b>theme</b> toggle. Now build a scene: add planes and objects, and watch the lensed image respond.',
+    mobileText: 'That is the tour. Everything else lives in this top bar: <b>undo / redo</b> for scene edits, the <b>preset</b> dropdown for ready-made scenes, <b>full screen</b>, the menu (☰) with <b>Save</b> and <b>Load</b> for configurations, <b>Docs</b> for all the physics and <b>Tour</b> to replay this walkthrough, and the <b>theme</b> toggle. Now build a scene: add planes and objects, and watch the lensed image respond.',
     final: true,
   },
 ];

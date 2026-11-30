@@ -3023,10 +3023,27 @@ html[data-theme="dark"] .sl-tour-bubble { box-shadow: 0 8px 22px rgba(0,0,0,0.55
   grid-template-areas: "stage" !important;
 }
 .sl-present .sl-stage { padding: 12px !important; align-items: center !important; }
+/* Phones: the one view, centred on the screen rather than at its top. */
+@media (max-width: 640px) {
+  .sl-present .sl-stage {
+    flex: 1 1 auto;
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch !important;
+  }
+}
 @media (min-width: 641px) {
   .sl-present .sl-panes { align-items: center; }
   .sl-present .sl-image-wrap { width: min(100cqw, 100cqh); }
   .sl-present .sl-split .sl-image-wrap { width: min((100cqw - 14px) / 2, 100cqh); }
   /* No tab to join, so the frame's first corner is rounded like the rest. */
   .sl-present .sl-pane .sl-image-wrap { border-top-left-radius: 6px; }
+}
+
+/* Keyboard hints (key names in labels, notes and the tour, the shortcut list)
+   mean nothing on a touch-only device. Last in the file so it wins over the
+   display rules of the elements it is on. */
+@media (hover: none) and (pointer: coarse) {
+  .sl-keyhint { display: none !important; }
 }

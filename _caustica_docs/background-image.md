@@ -8,7 +8,7 @@ Two pictures can sit behind the lensed image. The **Background** is decoration: 
 
 ## Field colour
 
-The empty field behind everything has a flat colour, **Colors** → **Field** (saved in configs as `bgColor`). It also fills the margins a **Contain** fit leaves (below). It follows the light/dark theme like everything else on the image, so the default black field is white in the light theme; the colour picker shows the colour as it appears.
+The empty field behind everything has a flat colour, **Colors** → **Field color** (saved in configs as `bgColor`). It also fills the margins a **Contain** fit leaves (below). It follows the light/dark theme like everything else on the image, so the default black field is white in the light theme; the colour picker shows the colour as it appears.
 
 Its main use is with a pasted-image source (<a href="/caustica-documentation/source-models/#pasted-image">§6</a>), whose rectangular edge shows because the picture and the field differ there. **Match image** sets the field to the average colour of a band a few pixels deep around the pasted image's border (ignoring transparent pixels), which hides the edge; the source's own **Edge blend** softens what is left. It uses the selected pasted image, or else the first one in the scene.
 
@@ -80,7 +80,7 @@ Four rules keep the result clean:
 - Each corner's $\lvert\mu\rvert$ is limited to 20 times the triangle's own area ratio, which removes occasional bad values next to a singular centre.
 - Weights are capped at $\lvert\mu\rvert = 100$, so thin triangles along a critical curve cannot dominate.
 
-Source pixels that nothing reaches are left plain black (white in the light theme), not the **Field** colour. The view needs a GPU that can render to floating-point images (almost all can); the Observation panel says if it cannot. As a check, a Gaussian source rendered through an SIE and delensed is recovered to 0.03% (rms, relative to its peak), with its centre within a pixel and its total brightness within 0.04%.
+Source pixels that nothing reaches are left plain black (white in the light theme), not the **Field color**. The view needs a GPU that can render to floating-point images (almost all can); the Observation panel says if it cannot. As a check, a Gaussian source rendered through an SIE and delensed is recovered to 0.03% (rms, relative to its peak), with its centre within a pixel and its total brightness within 0.04%.
 
 **Display.** Like the other source-plane views, it hides the image-plane overlays (critical curves, point-source images and time delays, stretch whiskers) but keeps the caustics, the lens, source and mask markers, and the ruler. The picture's own tones are shown in either theme, with the observation's **Brightness** and **Edge blend** applied to each observed pixel before the averaging; here Edge blend fades toward plain black (white in the light theme). With no observation, the view says how to add one.
 
