@@ -1,6 +1,6 @@
 // Caustica Lite: connects the controls to the physics (sie.js) and the pictures
 // (renderer.js). Wording, slider ranges and starting values are in index.html,
-// except for where the lens starts, which is START below.
+// except for START and START_CRITICAL below.
 //
 // Two modes, held in <body data-mode>:
 //   lens     The source sits at (0, 0) and the user's lens bends it. A second view
@@ -18,6 +18,7 @@ import { createRenderer } from './renderer.js';
 const IMAGE_FIELD  = 3.5;    // arcsec from the centre to the nearest edge of the image view
 const SOURCE_FIELD = 2.2;    // the same for the source view, which is zoomed in
 const START        = { x: 0.25, y: 0.1 };   // where the lens starts, arcsec from the centre
+const START_CRITICAL = { lens: false, delens: true };   // critical curves shown at first, by mode
 const EDGE_MARGIN  = 0.35;   // how close the lens can get to any edge, arcsec
 const DOT_RADIUS   = 10;     // a point source's dot unlensed, including its glow, pixels
 const MASS_UNIT    = 1e11;   // solar masses per unit of the mass slider
@@ -33,6 +34,7 @@ const clamp   = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // Sky positions are in arcseconds from the centre of a view, y up.
 const position = Object.assign({}, START);   // the user's lens
 let mass = value('mass');          // its mass in MASS_UNIT, not rounded to a slider step
+const showCritical = Object.assign({}, START_CRITICAL);   // each mode remembers its own choice
 let bending = 1;                   // 1 = lensing shown, 0 = hidden, in between while switching
 let lensPicture = null;            // the source picture for lens mode, blank for a point source
 let pointSource = false;           // lens mode has a point source
@@ -185,7 +187,9 @@ else window.addEventListener('resize', layout);
 function sync() {
   const mode = document.querySelector('input[name=mode]:checked').value;
   if (mode !== document.body.dataset.mode) {
+    showCritical[document.body.dataset.mode] = checked('show-critical');
     document.body.dataset.mode = mode;
+    $('show-critical').checked = showCritical[mode];
     if (delensing() && !mystery) newMystery();
     usePicture();
   }
@@ -247,7 +251,11 @@ form.addEventListener('submit', e => e.preventDefault());
 form.addEventListener('reset', () => {
   Object.assign(position, START);
   mass = Number($('mass').defaultValue);
-  setTimeout(sync);                                    // after the browser resets the inputs
+  setTimeout(() => {                                   // after the browser resets the inputs
+    Object.assign(showCritical, START_CRITICAL);
+    $('show-critical').checked = showCritical[document.body.dataset.mode];
+    sync();
+  });
 });
 
 const infoButtons = Array.from(document.querySelectorAll('[data-info]'));

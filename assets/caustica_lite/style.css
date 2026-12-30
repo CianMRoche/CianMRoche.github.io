@@ -83,6 +83,7 @@ main { flex: 1; min-height: 0; display: flex; }
 }
 #toolbar > * { min-height: 32px; margin: 0 18px 8px 0; }
 #toolbar #source-toggle { margin-left: auto; margin-right: 0; }
+#toolbar .button { height: 32px; padding: 0 12px; font-size: 15px; }
 .pair { display: inline-flex; align-items: center; }
 #stage { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: #000; }
 #controls {
@@ -105,11 +106,18 @@ main { flex: 1; min-height: 0; display: flex; }
   header a { font-size: 13px; }
   #mode { order: 1; width: 100%; margin-top: 7px; }
   #mode label { flex: 1; text-align: center; }
-  #toolbar { padding: 8px 10px 0; }
-  #toolbar > * { min-height: 28px; margin-right: 10px; }
-  #toolbar .toggle, #toolbar .button { font-size: 13px; }
-  #toolbar .switch { width: 30px; margin-right: 5px; }
-  #toolbar .toggle input:checked + .switch::after { transform: translateX(10px); }
+}
+/* Where the bar is too narrow for one line (phones either way up, small windows), each
+   label goes under its switch, and .narrow wording replaces .wide. */
+.narrow { display: none; }
+@media (max-width: 640px), (max-width: 950px) and (min-aspect-ratio: 1/1) {
+  .wide { display: none; }
+  .narrow { display: inline; }
+  #toolbar { justify-content: space-between; padding: 8px 4px 0 10px; }
+  #toolbar > *, #toolbar #source-toggle { min-height: 0; margin: 0 6px 6px 0; }
+  #toolbar .toggle { flex-direction: column; font-size: 12px; line-height: 1.3; }
+  #toolbar .switch { margin: 0 0 3px; }
+  #toolbar .button { padding: 0 6px; font-size: 12px; }
   #toolbar .info { margin-left: 6px; }
 }
 
@@ -166,6 +174,7 @@ main { flex: 1; min-height: 0; display: flex; }
 @media (max-width: 600px) {
   .labels, .hint { font-size: 11px; }
   .labels h2 { font-size: 12px; }
+  .swatch { width: 18px; margin-right: 4px; }
   .hint { padding: 5px 8px; }
   #lens-hint { max-width: calc(100% - 62px); }
 }
@@ -183,7 +192,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .slider input { width: 100%; height: 30px; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
 .slider input:disabled { opacity: 0.4; cursor: default; }
 
-.toggle { display: inline-flex; align-items: center; cursor: pointer; font-size: 15px; -webkit-user-select: none; user-select: none; }
+.toggle { position: relative; display: inline-flex; align-items: center; cursor: pointer; font-size: 15px; -webkit-user-select: none; user-select: none; }
 .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .switch {
   position: relative; flex: none; width: 34px; height: 20px; margin-right: 8px;
@@ -203,7 +212,6 @@ main { flex: 1; min-height: 0; display: flex; }
 .button { padding: 10px; background: var(--bg-soft); border: 1px solid var(--hairline); border-radius: 8px; }
 .button:hover { border-color: var(--accent); }
 #controls .button { width: 100%; }
-#toolbar .button { height: 32px; padding: 0 12px; font-size: 15px; }
 #open-picker { display: flex; align-items: center; margin-bottom: 14px; }
 #thumb { width: 48px; height: 48px; margin-right: 12px; border-radius: 5px; }
 #no-lensing { margin-top: 12px; font-size: 14px; color: var(--muted); }
