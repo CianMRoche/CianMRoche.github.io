@@ -71,6 +71,7 @@ html[data-theme="dark"] .sp-launch:hover {
     <h2>Caustica</h2>
     <p>An interactive multi-plane gravitational lensing simulator and intuition-builder. Build up lens and source planes by clicking on a redshift axis. Choose from different lens mass and source light profiles. Supports critical curve and caustic overlays.</p>
     <a class="sp-launch" href="/assets/caustica/">Launch Caustica →</a>
+    <a class="sp-launch" href="/assets/caustica_lite/">Launch Caustica Lite →</a>
   </div>
 </div>
 
