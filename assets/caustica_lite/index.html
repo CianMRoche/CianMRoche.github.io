@@ -31,14 +31,18 @@
   </script>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-mode="lens">
+<body data-mode="lens" data-tab="lens">
   <!-- class="lens-only" / "delens-only": shown in one mode only.
        class="upload-only": shown when the source is the user's own picture.
+       class="mouse-only" / "touch-only": for a mouse and keyboard / for touch and phones.
+       class="not-phone": hidden on phones, which have only "Lens a source", without
+       the source plane.
+       class="deck-only" / "no-deck": with / without the compact controls (see style.css).
        data-info="some-id": an i button that opens the explanation with that id. -->
   <div id="app">
     <header>
       <h1>Caustica Lite</h1>
-      <div id="mode" role="radiogroup" aria-label="Mode">
+      <div id="mode" class="not-phone" role="radiogroup" aria-label="Mode">
         <label><input type="radio" name="mode" value="lens" autocomplete="off" checked><span>Lens a source</span></label>
         <label><input type="radio" name="mode" value="delens" autocomplete="off"><span>Delens an image</span></label>
       </div>
@@ -55,8 +59,8 @@
             <button type="button" class="info" data-info="curves-info" aria-label="About critical curves and caustics">i</button>
           </span>
           <label class="toggle delens-only"><input type="checkbox" role="switch" id="show-answer" form="controls"><span class="switch amber"></span>Show answer</label>
-          <button type="button" class="button delens-only" id="new-image">New image</button>
-          <label class="toggle lens-only" id="source-toggle"><input type="checkbox" role="switch" id="show-source" form="controls"><span class="switch"></span><span class="wide">Show source plane</span><span class="narrow">Source plane</span></label>
+          <button type="button" class="button delens-only no-deck new-image">New image</button>
+          <label class="toggle lens-only not-phone" id="source-toggle"><input type="checkbox" role="switch" id="show-source" form="controls"><span class="switch"></span>Show source plane</label>
 
           <div id="curves-info" class="info-text" hidden>
             <p>They come in pairs. <b class="green">Caustics</b> show positions at the source, before lensing. <b class="pink">Critical curves</b> show positions in the lensed image. Light from a caustic reaches us on the matching critical curve, and a source that crosses a caustic gains or loses images.</p>
@@ -105,19 +109,33 @@
               </g>
               <g class="point-images"></g>
             </svg>
-            <!-- Receives pointer and arrow-key input for moving the lens. -->
+            <!-- Receives mouse, touch and arrow-key input for the lens. -->
             <div class="touch" id="mover" tabindex="0" role="application" aria-label="Lens position: drag, or use the arrow keys"></div>
 
             <div class="labels">
               <h2 class="lens-only split-only">Image plane</h2>
               <h2 class="delens-only">Lensed image</h2>
-              <p class="critical-only"><svg class="swatch"><path class="pink" d="M2 5H24"/></svg>Tangential critical curve</p>
-              <p class="critical-only"><svg class="swatch"><circle class="pink" cx="13" cy="5" r="3.5"/></svg>Radial critical curve</p>
-              <p class="caustics-only"><svg class="swatch"><path class="green" d="M2 5H24"/></svg>Tangential caustic</p>
-              <p class="caustics-only"><svg class="swatch"><path class="green dotted" d="M2 5H25"/></svg>Radial caustic</p>
+              <div class="critical-only">
+                <p><svg class="swatch"><path class="pink" d="M2 5H24"/></svg>Tangential critical curve</p>
+                <p><svg class="swatch"><circle class="pink" cx="13" cy="5" r="3.5"/></svg>Radial critical curve</p>
+              </div>
+              <div class="caustics-only">
+                <p><svg class="swatch"><path class="green" d="M2 5H24"/></svg>Tangential caustic</p>
+                <p><svg class="swatch"><path class="green dotted" d="M2 5H25"/></svg>Radial caustic</p>
+              </div>
               <p class="delens-only answer-only"><svg class="swatch"><path class="amber" d="M2 5H24"/></svg>Answer</p>
             </div>
-            <p class="hint" id="lens-hint">Drag to move the lens</p>
+
+            <!-- Each hint goes away once it has been used. -->
+            <p id="readout" hidden></p>
+            <p id="hints">
+              <span class="mouse-only" data-hint="move">Drag to move the lens</span>
+              <span class="mouse-only" data-hint="mass">Hold Shift and move for mass</span>
+              <span class="mouse-only" data-hint="shape">Hold Ctrl and move for angle and ellipticity</span>
+              <span class="touch-only" data-hint="move">Drag to move</span>
+              <span class="touch-only" data-hint="mass">Pinch for mass</span>
+              <span class="touch-only" data-hint="shape">Twist for angle</span>
+            </p>
             <button type="button" id="center-lens" aria-label="Center the lens" title="Center the lens">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1.5V9M12 15V22.5M1.5 12H9M15 12H22.5"/></svg>
             </button>
@@ -135,79 +153,98 @@
               </g>
               <g class="point-images"></g>
             </svg>
+            <div class="touch"></div>
             <div class="labels">
               <h2 class="lens-only">Source plane (zoomed in)</h2>
               <h2 class="delens-only">Your reconstruction (zoomed in)</h2>
-              <p class="caustics-only"><svg class="swatch"><path class="green" d="M2 5H24"/></svg>Tangential caustic</p>
-              <p class="caustics-only"><svg class="swatch"><path class="green dotted" d="M2 5H25"/></svg>Radial caustic</p>
+              <div class="caustics-only">
+                <p><svg class="swatch"><path class="green" d="M2 5H24"/></svg>Tangential caustic</p>
+                <p><svg class="swatch"><path class="green dotted" d="M2 5H25"/></svg>Radial caustic</p>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <form id="controls" autocomplete="off">
-        <section class="lens-only">
-          <h2>Source</h2>
-          <button type="button" class="button" id="open-picker"><canvas id="thumb" width="96" height="96"></canvas>Change source</button>
-          <div class="slider">
-            <label for="size">Size</label>
-            <span><output for="size"></output>&Prime;</span>
-            <input type="range" id="size" min="0.2" max="4" step="0.1" value="1.2">
+      <div id="panel">
+        <!-- The compact layout shows one section of the controls at a time, picked here. -->
+        <div id="deck-bar" class="deck-only">
+          <div id="tabs" class="lens-only" role="radiogroup" aria-label="Controls">
+            <label><input type="radio" name="tab" value="lens" autocomplete="off" checked><span>Lens</span></label>
+            <label><input type="radio" name="tab" value="source" autocomplete="off"><span>Source</span></label>
+            <label><input type="radio" name="tab" value="redshifts" autocomplete="off"><span>Redshifts</span></label>
           </div>
-          <div class="slider upload-only">
-            <label for="edge">Edge blend</label>
-            <span><output for="edge"></output></span>
-            <input type="range" id="edge" min="0" max="1" step="0.01" value="0">
-          </div>
-        </section>
+          <button type="button" class="button delens-only new-image">New image</button>
+          <button type="reset" form="controls" class="button">Reset</button>
+        </div>
 
-        <section>
-          <h2>Lens</h2>
-          <div class="slider">
-            <label for="mass">Mass</label>
-            <button type="button" class="info" data-info="mass-info" aria-label="About the mass">i</button>
-            <span><output for="mass"></output> &times; 10<sup>11</sup> M<sub>&#9737;</sub></span>
-            <input type="range" id="mass" min="0" max="10" step="0.1" value="4">
-          </div>
-          <div id="mass-info" class="info-text" hidden>
-            <p>The mass inside the Einstein ring (for an elliptical lens, inside the tangential critical curve). This is what lensing measures best. The total mass is not used because this simple lens has no outer edge.</p>
-            <p>The Einstein radius is the size of that ring, so the two sliders move together.</p>
-          </div>
-          <div class="slider">
-            <label for="einstein">Einstein radius</label>
-            <span><output for="einstein"></output>&Prime;</span>
-            <!-- Follows the mass. main.js sets its range to match the mass slider's. -->
-            <input type="range" id="einstein" min="0" max="2.03" step="0.01" value="1.28">
-          </div>
-          <div class="slider">
-            <label for="ellipticity">Ellipticity</label>
-            <span><output for="ellipticity"></output></span>
-            <input type="range" id="ellipticity" min="0" max="0.6" step="0.01" value="0.2">
-          </div>
-          <div class="slider">
-            <label for="angle">Angle</label>
-            <span><output for="angle"></output>&deg;</span>
-            <input type="range" id="angle" min="0" max="180" step="1" value="30">
-          </div>
-        </section>
+        <form id="controls" autocomplete="off">
+          <section data-tab="source" class="lens-only">
+            <h2>Source</h2>
+            <button type="button" class="button" id="open-picker"><canvas id="thumb" width="96" height="96"></canvas>Change source</button>
+            <div class="slider">
+              <label for="size">Size</label>
+              <span><output for="size"></output>&Prime;</span>
+              <input type="range" id="size" min="0.2" max="4" step="0.1" value="1.2">
+            </div>
+            <div class="slider upload-only">
+              <label for="edge">Edge blend</label>
+              <span><output for="edge"></output></span>
+              <input type="range" id="edge" min="0" max="1" step="0.01" value="0">
+            </div>
+          </section>
 
-        <section class="lens-only">
-          <h2>Redshifts</h2>
-          <div class="slider">
-            <label for="z-lens">Lens</label>
-            <span><output for="z-lens"></output></span>
-            <input type="range" id="z-lens" min="0.1" max="6" step="0.05" value="0.5">
-          </div>
-          <div class="slider">
-            <label for="z-source">Source</label>
-            <span><output for="z-source"></output></span>
-            <input type="range" id="z-source" min="0.1" max="6" step="0.05" value="2">
-          </div>
-          <p id="no-lensing" role="status" hidden>The source is not behind the lens, so it is not lensed.</p>
-        </section>
+          <section data-tab="lens">
+            <h2>Lens</h2>
+            <div class="slider">
+              <label for="mass">Mass</label>
+              <button type="button" class="info" data-info="mass-info" aria-label="About the mass">i</button>
+              <kbd class="mouse-only" title="Hold Shift and move the mouse up or down over the picture">Shift &#8597;&#xFE0E;</kbd>
+              <span><output for="mass"></output> &times; 10<sup>11</sup> M<sub>&#9737;</sub></span>
+              <input type="range" id="mass" min="0" max="10" step="0.1" value="4">
+            </div>
+            <div id="mass-info" class="info-text" hidden>
+              <p>The mass inside the Einstein ring (for an elliptical lens, inside the tangential critical curve). This is what lensing measures best. The total mass is not used because this simple lens has no outer edge.</p>
+              <p>The Einstein radius is the size of that ring, so the two sliders move together.</p>
+            </div>
+            <div class="slider">
+              <label for="einstein">Einstein radius</label>
+              <span><output for="einstein"></output>&Prime;</span>
+              <!-- Follows the mass. main.js sets its range to match the mass slider's. -->
+              <input type="range" id="einstein" min="0" max="2.03" step="0.01" value="1.28">
+            </div>
+            <div class="slider">
+              <label for="ellipticity">Ellipticity</label>
+              <kbd class="mouse-only" title="Hold Ctrl and move the mouse up or down over the picture">Ctrl &#8597;&#xFE0E;</kbd>
+              <span><output for="ellipticity"></output></span>
+              <input type="range" id="ellipticity" min="0" max="0.6" step="0.01" value="0.2">
+            </div>
+            <div class="slider">
+              <label for="angle">Angle</label>
+              <kbd class="mouse-only" title="Hold Ctrl and move the mouse sideways over the picture">Ctrl &#8596;&#xFE0E;</kbd>
+              <span><output for="angle"></output>&deg;</span>
+              <input type="range" id="angle" min="0" max="180" step="1" value="30">
+            </div>
+          </section>
 
-        <button type="reset" class="button">Reset</button>
-      </form>
+          <section data-tab="redshifts" class="lens-only">
+            <h2>Redshifts</h2>
+            <div class="slider">
+              <label for="z-lens">Lens</label>
+              <span><output for="z-lens"></output></span>
+              <input type="range" id="z-lens" min="0.1" max="6" step="0.05" value="0.5">
+            </div>
+            <div class="slider">
+              <label for="z-source">Source</label>
+              <span><output for="z-source"></output></span>
+              <input type="range" id="z-source" min="0.1" max="6" step="0.05" value="2">
+            </div>
+            <p id="no-lensing" role="status" hidden>The source is not behind the lens, so it is not lensed.</p>
+          </section>
+
+          <button type="reset" class="button no-deck">Reset</button>
+        </form>
+      </div>
     </main>
   </div>
 

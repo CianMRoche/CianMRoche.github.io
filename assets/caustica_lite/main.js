@@ -24,6 +24,15 @@ const DOT_RADIUS   = 10;     // a point source's dot unlensed, including its glo
 const MASS_UNIT    = 1e11;   // solar masses per unit of the mass slider
 const TEXTURE_SIZE = 1024;   // must be a power of two (WebGL 1 mipmaps)
 
+// Shaping the lens from the picture. Shift and Ctrl with the mouse:
+const MASS_SWEEP        = 400;   // pixels up or down for the whole range of masses
+const ANGLE_PER_PIXEL   = 0.5;   // degrees
+const ELLIPTICITY_SWEEP = 300;   // pixels for the whole range
+// Two fingers: how far they must pinch or twist before that one starts to count, so that
+// a pinch does not also turn the lens.
+const PINCH_START = 14;          // pixels
+const TWIST_START = 10;          // degrees
+
 const $ = id => document.getElementById(id);
 const form = $('controls'), stage = $('stage'), imageView = $('image-view'), sourceView = $('source-view');
 const sliders = Array.from(form.querySelectorAll('input[type=range]'));
@@ -65,6 +74,7 @@ function requestDraw() {
 const sceneValue = id => (delensing() ? Number($(id).defaultValue) : value(id));
 
 const radiusFor = m => einsteinRadius(m * MASS_UNIT, sceneValue('z-lens'), sceneValue('z-source'));
+const defaultRadius = m => einsteinRadius(m * MASS_UNIT, Number($('z-lens').defaultValue), Number($('z-source').defaultValue));
 
 // The lens the sliders describe, with its deflection scaled by strength.
 function userLens(strength) {
@@ -157,6 +167,7 @@ function drawPointSource(view, lens) {
 // ── Layout ─────────────────────────────────────────────────────────────────
 
 const rects = { image: [0, 0, 1, 1], source: null };   // fractions of the stage
+const isSplit = () => document.body.classList.contains('split');
 
 function layout() {
   const box = stage.getBoundingClientRect();
@@ -166,7 +177,7 @@ function layout() {
     return [(v.left - box.left) / box.width, (v.top - box.top) / box.height, v.width / box.width, v.height / box.height];
   };
   rects.image  = fraction(imageView);
-  rects.source = stage.classList.contains('split') ? fraction(sourceView) : null;
+  rects.source = isSplit() ? fraction(sourceView) : null;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   renderer.resize(Math.max(1, Math.round(box.width * dpr)), Math.max(1, Math.round(box.height * dpr)));
   // Dots keep their size in pixels. (SVG's non-scaling strokes cannot do this: WebKit
@@ -186,8 +197,12 @@ else window.addEventListener('resize', layout);
 
 // ── Controls ───────────────────────────────────────────────────────────────
 
+// Phones have only "Lens a source", without the source plane. As in style.css.
+const phone = window.matchMedia('(max-width: 600px), (max-height: 500px)');
+phone.addListener(sync);     // the older name works in every browser
+
 function sync() {
-  const mode = document.querySelector('input[name=mode]:checked').value;
+  const mode = phone.matches ? 'lens' : document.querySelector('input[name=mode]:checked').value;
   if (mode !== document.body.dataset.mode) {
     showCritical[document.body.dataset.mode] = checked('show-critical');
     document.body.dataset.mode = mode;
@@ -195,6 +210,7 @@ function sync() {
     if (delensing() && !mystery) newMystery();
     usePicture();
   }
+  document.body.dataset.tab = document.querySelector('input[name=tab]:checked').value;
 
   // The mass and Einstein radius sliders show the same quantity. Both ends match, so the
   // radius slider's range depends on the redshifts. Changing a redshift keeps the mass.
@@ -217,9 +233,9 @@ function sync() {
   });
   document.body.classList.toggle('with-upload', upload !== null);
   if (upload && blended !== value('edge')) showUpload();
-  const split = delensing() || checked('show-source');
-  if (split !== stage.classList.contains('split')) {
-    stage.classList.toggle('split', split);
+  const split = delensing() || (checked('show-source') && !phone.matches);
+  if (split !== isSplit()) {
+    document.body.classList.toggle('split', split);
     layout();
   }
   bendTo(checked('show-lensing') ? 1 : 0);
@@ -271,16 +287,20 @@ infoButtons.forEach(button => {
   setInfo(button, false);
   button.addEventListener('click', () => setInfo(button, $(button.dataset.info).hidden));
 });
+// The ones that lie over the picture also close when it is pressed.
+stage.addEventListener('pointerdown', () => infoButtons.forEach(button => {
+  if (getComputedStyle($(button.dataset.info)).position !== 'static') setInfo(button, false);
+}));
 
-// ── Moving the lens ────────────────────────────────────────────────────────
+// ── Moving and shaping the lens from the picture ───────────────────────────
 
 // Half the width and height of a view, and arcseconds per CSS pixel.
 function viewSize(view) {
   const box = view.getBoundingClientRect(), scale = 2 * field(view) / Math.min(box.width, box.height);
   return { box, scale, halfX: box.width * scale / 2, halfY: box.height * scale / 2 };
 }
-function skyPosition(e) {
-  const v = viewSize(imageView);
+function skyPosition(e, view) {
+  const v = viewSize(view);
   return [(e.clientX - v.box.left) * v.scale - v.halfX, v.halfY - (e.clientY - v.box.top) * v.scale];
 }
 
@@ -290,31 +310,158 @@ function moveLens(x, y) {
   position.y = clamp(y, -limitY, limitY);
   requestDraw();
 }
-const mover = $('mover');
+
+function hideHint(name) {
+  document.querySelectorAll(`[data-hint=${name}]`).forEach(hint => { hint.hidden = true; });
+}
+
+// Shaping moves the sliders, and shows their new values on the picture for a moment.
+let changed = [], readoutTimer = 0;
+function setSlider(id, v) {
+  const slider = $(id);
+  if (slider.disabled) return;
+  slider.value = v;                                    // rounds to the slider's step
+  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  hideHint(id === 'mass' ? 'mass' : 'shape');
+
+  if (changed.indexOf(id) < 0) changed.push(id);
+  $('readout').innerHTML = changed.map(name => {
+    const row = $(name).parentNode;
+    return `<span>${row.querySelector('label').textContent} <b>${row.querySelector('span').innerHTML}</b></span>`;
+  }).join('');
+  $('readout').hidden = false;
+  clearTimeout(readoutTimer);
+  readoutTimer = setTimeout(() => { $('readout').hidden = true; changed = []; }, 1000);
+}
+
+// A gesture keeps its own values, since the sliders round theirs. The mass goes by its
+// square root, which is proportional to the Einstein radius, so rings grow evenly.
+const startShaping = () => ({ root: Math.sqrt(mass), angle: value('angle'), ellipticity: value('ellipticity') });
+const largestRoot = () => Math.sqrt(Number($('mass').max));
+function addRoot(shape, amount) {
+  shape.root = clamp(shape.root + amount, 0, largestRoot());
+  setSlider('mass', shape.root * shape.root);
+}
+function addAngle(shape, degrees) {
+  shape.angle = (shape.angle + degrees + 180) % 180;   // half a turn looks the same
+  setSlider('angle', shape.angle);
+}
+function addEllipticity(shape, amount) {
+  shape.ellipticity = clamp(shape.ellipticity + amount, 0, Number($('ellipticity').max));
+  setSlider('ellipticity', shape.ellipticity);
+}
+
+// Mouse: holding a key and moving, with no button pressed. Shift and up or down is the
+// mass. Ctrl and sideways is the angle, and Ctrl and up or down the ellipticity.
+const heldKey = e => (e.shiftKey ? 'shift' : e.ctrlKey ? 'ctrl' : '');
+let hold = null;             // { key, x, y, trailX, trailY, axis, shape }
+function shapeWithMouse(e) {
+  const key = heldKey(e);
+  if (!hold || hold.key !== key) {
+    hold = { key, x: e.clientX, y: e.clientY, trailX: 0, trailY: 0, axis: '', shape: startShaping() };
+  }
+  const dx = e.clientX - hold.x, dy = hold.y - e.clientY;
+  hold.x = e.clientX;
+  hold.y = e.clientY;
+  if (key === 'shift') {
+    if (dy) addRoot(hold.shape, dy * largestRoot() / MASS_SWEEP);
+    return;
+  }
+  // Only one of the two changes at a time. The trail is the recent movement, and the
+  // other one takes over when the trail clearly points its way.
+  const fade = Math.exp(-Math.hypot(dx, dy) / 15);
+  hold.trailX = hold.trailX * fade + dx;
+  hold.trailY = hold.trailY * fade + dy;
+  const across = Math.abs(hold.trailX), up = Math.abs(hold.trailY);
+  if (!hold.axis && Math.max(across, up) >= 4) hold.axis = across > up ? 'x' : 'y';
+  else if (hold.axis === 'x' && up > 2 * across) hold.axis = 'y';
+  else if (hold.axis === 'y' && across > 2 * up) hold.axis = 'x';
+  if (hold.axis === 'x' && dx) addAngle(hold.shape, dx * ANGLE_PER_PIXEL);
+  if (hold.axis === 'y' && dy) addEllipticity(hold.shape, dy * $('ellipticity').max / ELLIPTICITY_SWEEP);
+}
+
+// Touch: two fingers pinch for the mass and twist for the angle.
+const fingers = new Map();   // pointer id -> its latest event
+let pinch = null;            // { distance, direction, sizing, turning, shape }
+function fingerPair() {
+  const [a, b] = Array.from(fingers.values());
+  const dx = b.clientX - a.clientX, dy = a.clientY - b.clientY;
+  return { distance: Math.hypot(dx, dy), direction: Math.atan2(dy, dx) * 180 / Math.PI };
+}
+function shapeWithFingers(view) {
+  const pair = fingerPair(), spread = pair.distance - pinch.distance;
+  const turn = ((pair.direction - pinch.direction) % 360 + 540) % 360 - 180;
+  if (pinch.sizing || Math.abs(spread) > PINCH_START) {
+    // The ring's radius follows the fingers (at the default redshifts).
+    if (pinch.sizing) addRoot(pinch.shape, spread / 2 * viewSize(view).scale / defaultRadius(1));
+    pinch.sizing = true;
+    pinch.distance = pair.distance;
+  }
+  if (pinch.turning || Math.abs(turn) > TWIST_START) {
+    if (pinch.turning) addAngle(pinch.shape, turn);
+    pinch.turning = true;
+    pinch.direction = pair.direction;
+  }
+}
+
 let grab = null;             // { id, dx, dy }: the lens position relative to the pointer
-function dragTo(e) {
+function press(e) {
+  const view = e.currentTarget.parentNode, touch = e.pointerType === 'touch';
+  if (e.button !== 0 || (!touch && heldKey(e))) return;
+  e.currentTarget.setPointerCapture(e.pointerId);
+  if (touch) fingers.set(e.pointerId, e);
+  if (fingers.size === 2) {
+    grab = null;
+    pinch = Object.assign(fingerPair(), { sizing: false, turning: false, shape: startShaping() });
+  }
+  if (grab || pinch || fingers.size > 1) return;
+  const p = skyPosition(e, view), dx = position.x - p[0], dy = position.y - p[1];
+  // A finger anywhere moves the lens along with it, so that it need not cover the lens.
+  // The mouse picks the lens up by pressing on it, and brings it over by pressing elsewhere.
+  const keepOffset = touch || view === sourceView || Math.hypot(dx, dy) < 0.6;
+  grab = { id: e.pointerId, dx: keepOffset ? dx : 0, dy: keepOffset ? dy : 0 };
+  drag(e);
+}
+function drag(e) {
+  const view = e.currentTarget.parentNode;
+  if (e.pointerType !== 'touch' && heldKey(e)) {
+    grab = null;
+    shapeWithMouse(e);
+    return;
+  }
+  hold = null;
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
+  if (pinch && fingers.size === 2) shapeWithFingers(view);
   if (!grab || e.pointerId !== grab.id) return;
-  const p = skyPosition(e);
-  $('lens-hint').hidden = true;
+  const p = skyPosition(e, view);
+  if (e.type === 'pointermove') hideHint('move');
   moveLens(p[0] + grab.dx, p[1] + grab.dy);
 }
-function drop(e) { if (grab && e.pointerId === grab.id) grab = null; }
-mover.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || grab) return;
-  const p = skyPosition(e), dx = position.x - p[0], dy = position.y - p[1];
-  // Pressing on the lens picks it up; pressing elsewhere brings it there.
-  const onLens = Math.hypot(dx, dy) < 0.6;
-  grab = { id: e.pointerId, dx: onLens ? dx : 0, dy: onLens ? dy : 0 };
-  mover.setPointerCapture(e.pointerId);
-  dragTo(e);
+function release(e) {
+  fingers.delete(e.pointerId);
+  if (grab && e.pointerId === grab.id) grab = null;
+  if (fingers.size === 2) Object.assign(pinch, fingerPair());   // a third finger left
+  if (fingers.size === 0) pinch = null;                // one finger left from a pinch does not drag
+}
+document.querySelectorAll('.touch').forEach(area => {
+  area.addEventListener('pointerdown', press);
+  area.addEventListener('pointermove', drag);
+  area.addEventListener('pointerup', release);
+  area.addEventListener('pointercancel', release);
+  area.addEventListener('pointerleave', () => { hold = null; });
+  // On a Mac, Ctrl and a click would open a menu.
+  area.addEventListener('contextmenu', e => { if (e.ctrlKey) e.preventDefault(); });
 });
-mover.addEventListener('pointermove', dragTo);
-mover.addEventListener('pointerup', drop);
-mover.addEventListener('pointercancel', drop);
+// The cursor shows which way to move.
+['keydown', 'keyup', 'pointermove'].forEach(type => document.addEventListener(type, e => {
+  stage.dataset.hold = e.pointerType === 'touch' ? '' : heldKey(e);
+  if (!stage.dataset.hold) hold = null;
+}));
+
 $('center-lens').addEventListener('click', () => moveLens(0, 0));
 
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-mover.addEventListener('keydown', e => {
+$('mover').addEventListener('keydown', e => {
   const d = ARROWS[e.key];
   if (!d) return;
   e.preventDefault();
@@ -483,7 +630,7 @@ function newMystery() {
   // source stays within half an Einstein radius of the lens, which keeps it multiply
   // imaged, and the whole image stays in view.
   const hiddenMass = onStep(between(2, 7), 0.1);
-  const thetaE = einsteinRadius(hiddenMass * MASS_UNIT, Number($('z-lens').defaultValue), Number($('z-source').defaultValue));
+  const thetaE = defaultRadius(hiddenMass);
   const q = 1 - onStep(between(0, 0.5), 0.01), phi = onStep(between(0, 179), 1) * Math.PI / 180;
   const at = offset(0.1, 0.5), away = offset(0.05 * thetaE, 0.5 * thetaE);
   const lens = makeLens(at[0], at[1], thetaE, q, phi);
@@ -496,7 +643,7 @@ function newMystery() {
     sync();
   });
 }
-$('new-image').addEventListener('click', newMystery);
+document.querySelectorAll('.new-image').forEach(button => button.addEventListener('click', newMystery));
 
 // ── Start ──────────────────────────────────────────────────────────────────
 

@@ -43,14 +43,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 body[data-mode="lens"] .delens-only,
 body[data-mode="delens"] .lens-only,
-#stage:not(.split) .split-only,
+body:not(.split) .split-only,
 body:not(.with-critical) .critical-only,
 body:not(.with-caustics) .caustics-only,
 body:not(.with-answer) .answer-only,
 body:not(.with-upload) .upload-only { display: none !important; }
 
-/* With the source view open, its labels already name the caustics. */
-#stage.split #image-view .caustics-only { display: none; }
+/* With the source view open beside it, that one's labels already name the caustics. */
+body.split #image-view .caustics-only { display: none; }
+
+.deck-only { display: none; }
+@media (max-width: 600px), (max-height: 500px) { .not-phone { display: none !important; } }   /* as in main.js */
+/* Phones always get the touch wording, even if they report a mouse. */
+.touch-only { display: none !important; }
+@media (pointer: coarse), (max-width: 600px), (max-height: 500px) {
+  .mouse-only { display: none !important; }
+  .touch-only:not([hidden]) { display: inline-block !important; }
+}
 
 /* ── Layout ─────────────────────────────────────────────────────────────── */
 
@@ -87,52 +96,41 @@ main { flex: 1; min-height: 0; display: flex; }
 #toolbar .button { height: 32px; padding: 0 12px; font-size: 15px; }
 .pair { display: inline-flex; align-items: center; }
 #stage { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: #000; }
-#controls {
-  flex: none; width: 320px; padding: 20px; overflow-y: auto;
-  border-left: 1px solid var(--hairline);
-}
+#panel { flex: none; width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--hairline); }
+#controls { flex: 1; min-height: 0; padding: 20px; overflow-y: auto; }
 
-/* Portrait screens: the pictures stay put on top and the controls scroll below. */
-@media (max-aspect-ratio: 1/1) {
-  main { flex-direction: column; }
-  #workspace { flex: none; }
-  #stage { flex: none; height: 50vh; max-height: 100vw; }
-  #stage.split { max-height: 60vw; }
-  #controls { flex: 1; width: 100%; min-height: 0; border-left: 0; border-top: 1px solid var(--hairline); }
-}
-@media (max-width: 600px) {
-  /* The mode switch gets its own row. */
-  header { flex-wrap: wrap; height: auto; padding: 7px 10px 8px; }
-  header h1 { font-size: 16px; }
-  header a { font-size: 13px; }
-  #mode { order: 1; width: 100%; margin-top: 7px; }
-  #mode label { flex: 1; text-align: center; }
-}
-/* Where the bar is too narrow for one line (phones either way up, small windows), each
-   label goes under its switch, and .narrow wording replaces .wide. */
-.narrow { display: none; }
+/* Where the bar is too narrow for switches (phones, small windows), they become buttons
+   that light up. */
 @media (max-width: 640px), (max-width: 950px) and (min-aspect-ratio: 1/1) {
-  .wide { display: none; }
-  .narrow { display: inline; }
-  #toolbar { justify-content: space-between; padding: 8px 4px 0 10px; }
-  #toolbar > *, #toolbar #source-toggle { min-height: 0; margin: 0 6px 6px 0; }
-  #toolbar .toggle { flex-direction: column; font-size: 12px; line-height: 1.3; }
-  #toolbar .switch { margin: 0 0 3px; }
-  #toolbar .button { padding: 0 6px; font-size: 12px; }
-  #toolbar .info { margin-left: 6px; }
+  .pair { display: contents; }
+  #toolbar { padding: 7px 4px 1px 10px; }
+  #toolbar > *, #toolbar .toggle { min-height: 30px; margin: 0 6px 6px 0; }
+  #toolbar #source-toggle { margin-left: 0; }
+  #toolbar .toggle { z-index: 0; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  #toolbar .switch { position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; background: none; border: 1px solid var(--hairline); }
+  #toolbar .switch::after { display: none; }
+  #toolbar .toggle input:checked + .switch { background: rgba(74, 127, 200, 0.25); border-color: var(--accent); }
+  #toolbar .toggle input:checked + .switch.pink { background: rgba(248, 113, 196, 0.25); border-color: var(--pink); }
+  #toolbar .toggle input:checked + .switch.green { background: rgba(52, 179, 107, 0.3); border-color: #34b36b; }
+  #toolbar .toggle input:checked + .switch.amber { background: rgba(217, 154, 11, 0.3); border-color: #d99a0b; }
+  #toolbar .button { height: 30px; padding: 0 9px; font-size: 13px; }
+  #toolbar .info { order: 1; min-height: 0; margin: 0 8px 6px auto; }
 }
 
 /* ── Pictures ───────────────────────────────────────────────────────────── */
 
 .view { position: relative; flex: 1; min-width: 0; }
-#stage:not(.split) #source-view { display: none; }
+body:not(.split) #source-view { display: none; }
 #source-view { border-left: 1px solid #30363d; }
 
 #sky, .overlay, .touch { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .touch { touch-action: none; }
 .touch:focus-visible { outline-offset: -3px; }
-#mover { cursor: grab; }
-#mover:active { cursor: grabbing; }
+.touch { cursor: grab; }
+.touch:active { cursor: grabbing; }
+#stage { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#stage[data-hold="shift"] .touch { cursor: ns-resize; }
+#stage[data-hold="ctrl"] .touch { cursor: move; }
 
 .overlay ellipse, .overlay path { vector-effect: non-scaling-stroke; }
 #mass-glow { stroke: #7bbfcc; stroke-width: 1.5px; }
@@ -150,7 +148,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .curve.casing { stroke: rgba(0, 0, 0, 0.55); stroke-width: 5px; }
 
 .labels { position: absolute; top: 10px; left: 10px; right: 10px; color: #e6edf3; font-size: 13px; pointer-events: none; }
-.labels > * { display: table; margin-bottom: 3px; padding: 1px 7px 1px 5px; border-radius: 5px; background: var(--overlay); }
+.labels h2, .labels p { display: table; margin-bottom: 3px; padding: 1px 7px 1px 5px; border-radius: 5px; background: var(--overlay); }
 .labels h2 { font-size: 14px; }
 .swatch { width: 26px; height: 10px; margin-right: 6px; fill: none; stroke-width: 2.5px; }
 .swatch .pink { stroke: var(--pink); }
@@ -161,11 +159,10 @@ main { flex: 1; min-height: 0; display: flex; }
 .point-images circle { fill: url(#shine); }
 .point-images .ring { fill: none; stroke: #ffffff; stroke-width: 4px; }
 
-.hint {
-  position: absolute; bottom: 14px; left: 10px; max-width: calc(100% - 20px); padding: 5px 12px;
-  border-radius: 999px; color: #e6edf3; background: var(--overlay); font-size: 14px; pointer-events: none;
-}
-#lens-hint { max-width: calc(100% - 66px); }
+#hints, #readout { position: absolute; bottom: 10px; left: 10px; right: 60px; color: #e6edf3; font-size: 14px; pointer-events: none; }
+#hints span, #readout > span { display: inline-block; margin: 4px 4px 0 0; padding: 4px 11px; border-radius: 999px; background: var(--overlay); }
+#readout > span { font-size: 16px; font-variant-numeric: tabular-nums; }
+#readout:not([hidden]) + #hints { display: none; }
 #center-lens {
   position: absolute; right: 10px; bottom: 10px; width: 40px; height: 40px; padding: 8px;
   border: 1px solid #30363d; border-radius: 50%; background: var(--overlay); color: #e6edf3;
@@ -173,11 +170,12 @@ main { flex: 1; min-height: 0; display: flex; }
 #center-lens:hover { border-color: #7bbfcc; color: #7bbfcc; }
 #center-lens svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 @media (max-width: 600px) {
-  .labels, .hint { font-size: 11px; }
+  .labels { font-size: 11px; }
   .labels h2 { font-size: 12px; }
+  .labels p { display: inline-block; }
   .swatch { width: 18px; margin-right: 4px; }
-  .hint { padding: 5px 8px; }
-  #lens-hint { max-width: calc(100% - 62px); }
+  #hints { right: 54px; font-size: 11.5px; }
+  #hints span { padding: 4px 7px; }
 }
 
 /* ── Controls ───────────────────────────────────────────────────────────── */
@@ -187,6 +185,10 @@ main { flex: 1; min-height: 0; display: flex; }
 
 .slider { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .slider span { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+kbd {
+  margin-left: 8px; padding: 0 5px; border: 1px solid var(--hairline); border-radius: 4px;
+  font: 11px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--muted);
+}
 .slider sup, .slider sub { line-height: 0; font-size: 0.75em; }
 .slider sub { vertical-align: -0.2em; }
 .slider input { width: 100%; height: 30px; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
@@ -274,3 +276,71 @@ main { flex: 1; min-height: 0; display: flex; }
 
 #picker #credits { margin: 18px 0 0; font-size: 11px; text-align: left; }
 #credits a { color: inherit; }
+
+/* ── Compact controls ───────────────────────────────────────────────────── */
+
+/* Portrait or very short screens (phones, and tablets held upright): the controls become
+   a deck that needs no scrolling. It shows one section at a time, picked with tabs. */
+@media (max-aspect-ratio: 1/1), (max-height: 500px) {
+  .no-deck { display: none; }
+  #deck-bar.deck-only {
+    flex: none; display: flex; align-items: center; height: 42px; padding: 0 10px;
+    background: var(--bg); border-bottom: 1px solid var(--hairline);
+  }
+  #deck-bar .button { padding: 4px 10px; font-size: 13px; }
+  #deck-bar [type=reset] { margin-left: auto; }
+  #tabs { display: flex; height: 100%; }
+  #tabs label { position: relative; cursor: pointer; }
+  #tabs input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #tabs span { display: flex; align-items: center; height: 100%; padding: 2px 11px 0; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; }
+  #tabs input:checked + span { color: var(--fg); font-weight: 600; border-color: var(--accent); }
+  #tabs input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  #controls { padding: 0 14px; background: var(--bg); }
+  #controls h2 { display: none; }
+  #controls section { min-height: 100%; margin: 0; padding: 2px 0; border: 0; display: flex; flex-direction: column; justify-content: space-evenly; }
+  body[data-mode="lens"][data-tab="lens"] #controls section:not([data-tab="lens"]),
+  body[data-mode="lens"][data-tab="source"] #controls section:not([data-tab="source"]),
+  body[data-mode="lens"][data-tab="redshifts"] #controls section:not([data-tab="redshifts"]) { display: none; }
+  #controls .slider { margin: 0; font-size: 14px; line-height: 1.25; }
+  #controls .slider span { font-size: 13px; }
+  #controls .slider input { height: 24px; }
+  #controls .info { width: 18px; height: 18px; }
+  #controls #open-picker { margin: 0; padding: 4px; font-size: 14px; }
+  #controls #thumb { width: 30px; height: 30px; margin-right: 10px; }
+  #controls #no-lensing { margin: 0; font-size: 12px; }
+
+  /* Explanations open over the picture. */
+  #panel { position: relative; }
+  #controls #mass-info { position: absolute; z-index: 2; left: 10px; right: 10px; width: auto; max-width: 420px; bottom: calc(100% + 10px); margin: 0; border: 1px solid var(--hairline); }
+  #toolbar #curves-info { max-height: calc(100vh - 120px); overflow-y: auto; font-size: 13px; }
+}
+
+/* Portrait: the deck goes under the picture, with its sliders in two columns. */
+@media (max-aspect-ratio: 1/1) {
+  main { flex-direction: column; }
+  #panel { width: auto; border: 0; border-top: 1px solid var(--hairline); }
+  #controls { flex: none; height: 118px; }
+  #controls section { flex-flow: row wrap; align-content: space-evenly; justify-content: space-between; }
+  #controls section > *, #controls #open-picker { width: calc(50% - 10px); }
+  #controls #no-lensing { width: 100%; }
+}
+
+/* Short screens (phones on their side): the deck is the side panel. */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  header { height: 42px; }
+  header h1 { font-size: 16px; }
+  #panel { width: 260px; }
+  #tabs span { padding: 2px 8px 0; font-size: 13px; }
+  #controls #mass-info { left: auto; right: calc(100% + 10px); bottom: 10px; width: 300px; }
+}
+
+@media (max-width: 600px) {
+  header { height: 44px; padding: 0 10px; }
+  header h1 { font-size: 16px; }
+}
+@media (max-width: 350px) {
+  #controls { padding: 0 8px; }
+  #controls .slider, #controls .slider span { font-size: 12px; }
+  #controls .info { margin-left: 5px; }
+}
