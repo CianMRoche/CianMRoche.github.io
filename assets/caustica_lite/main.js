@@ -38,6 +38,8 @@ const showCritical = Object.assign({}, START_CRITICAL);   // each mode remembers
 let bending = 1;                   // 1 = lensing shown, 0 = hidden, in between while switching
 let lensPicture = null;            // the source picture for lens mode, blank for a point source
 let pointSource = false;           // lens mode has a point source
+let upload = null;                 // the user's own picture before edge blending, from loadPicture()
+let blended = 0;                   // the edge blend now in lensPicture
 let mystery = null;                // delens mode: { picture, lens, source: [x, y] }
 
 const delensing = () => document.body.dataset.mode === 'delens';
@@ -213,6 +215,8 @@ function sync() {
   ['critical', 'caustics', 'answer'].forEach(name => {
     document.body.classList.toggle('with-' + name, checked('show-' + name));
   });
+  document.body.classList.toggle('with-upload', upload !== null);
+  if (upload && blended !== value('edge')) showUpload();
   const split = delensing() || checked('show-source');
   if (split !== stage.classList.contains('split')) {
     stage.classList.toggle('split', split);
@@ -344,8 +348,8 @@ function blankPicture() {
   return canvas;
 }
 
-// Resolves to the picture fitted inside a black square, with a border so that its
-// edges filter cleanly.
+// Resolves to { canvas, width, height }: the picture fitted inside a black square, with
+// a border so that its edges filter cleanly, and its size there in pixels.
 function loadPicture(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -357,10 +361,31 @@ function loadPicture(url) {
       const scale = (TEXTURE_SIZE - 16) / Math.max(w, h);
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, (TEXTURE_SIZE - w * scale) / 2, (TEXTURE_SIZE - h * scale) / 2, w * scale, h * scale);
-      resolve(canvas);
+      resolve({ canvas, width: w * scale, height: h * scale });
     };
     img.src = url;
   });
+}
+
+// A copy of a loaded picture that fades to black along its edges. The amount goes from
+// 0 (none) to 1, where the fade is 0.4 times the shorter side wide, as in Caustica.
+function blendEdges(loaded, amount) {
+  const canvas = blankPicture(), ctx = canvas.getContext('2d');
+  ctx.drawImage(loaded.canvas, 0, 0);
+  if (amount === 0) return canvas;
+  const band = 0.4 * amount * Math.min(loaded.width, loaded.height), stops = 16;
+  [loaded.width, loaded.height].forEach((length, axis) => {
+    const start = (TEXTURE_SIZE - length) / 2, end = start + length;
+    const shade = axis === 0 ? ctx.createLinearGradient(start, 0, end, 0) : ctx.createLinearGradient(0, start, 0, end);
+    for (let i = 0; i <= stops; i++) {
+      const t = i / stops, black = `rgba(0, 0, 0, ${1 - t * t * (3 - 2 * t)})`;
+      shade.addColorStop(t * band / length, black);
+      shade.addColorStop(1 - t * band / length, black);
+    }
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+  });
+  return canvas;
 }
 
 // Hand the current mode's picture to the renderer.
@@ -384,17 +409,26 @@ function setSource(picture, isPoint) {
   usePicture();
   sync();
 }
+function showUpload() {
+  blended = value('edge');
+  setSource(blendEdges(upload, blended), false);
+}
 
 let latest = 0;              // only the most recent choice may land
-function setLensPicture(url) {
+function setLensPicture(url, isUpload) {
   const id = ++latest;
-  return loadPicture(url).then(picture => { if (id === latest) setSource(picture, false); });
+  return loadPicture(url).then(loaded => {
+    if (id !== latest) return;
+    upload = isUpload ? loaded : null;
+    if (upload) showUpload();
+    else setSource(loaded.canvas, false);
+  });
 }
 
 function loadFile(file) {
   if (!file || delensing()) return;
   const url = URL.createObjectURL(file);
-  setLensPicture(url).then(() => {
+  setLensPicture(url, true).then(() => {
     if (!picker.hidden) closePicker();
   }, () => {
     if (picker.hidden) openPicker();
@@ -403,11 +437,12 @@ function loadFile(file) {
 }
 
 galaxies.forEach(button => button.addEventListener('click', () => {
-  setLensPicture(galaxyUrl(button));
+  setLensPicture(galaxyUrl(button), false);
   closePicker();
 }));
 $('point-source').addEventListener('click', () => {
   latest++;                  // drop any picture still loading
+  upload = null;
   setSource(blankPicture(), true);
   closePicker();
 });
@@ -453,9 +488,9 @@ function newMystery() {
   const at = offset(0.1, 0.5), away = offset(0.05 * thetaE, 0.5 * thetaE);
   const lens = makeLens(at[0], at[1], thetaE, q, phi);
 
-  loadPicture(galaxyUrl(lastGalaxy)).then(picture => {
+  loadPicture(galaxyUrl(lastGalaxy)).then(loaded => {
     if (id !== latestMystery) return;
-    mystery = { picture, lens, source: [at[0] + away[0], at[1] + away[1]] };
+    mystery = { picture: loaded.canvas, lens, source: [at[0] + away[0], at[1] + away[1]] };
     $('show-answer').checked = false;
     if (delensing()) usePicture();
     sync();
@@ -466,5 +501,5 @@ $('new-image').addEventListener('click', newMystery);
 // ── Start ──────────────────────────────────────────────────────────────────
 
 form.reset();                // Firefox restores old slider positions on reload
-setLensPicture(galaxyUrl(galaxies[0]));
+setLensPicture(galaxyUrl(galaxies[0]), false);
 openPicker();

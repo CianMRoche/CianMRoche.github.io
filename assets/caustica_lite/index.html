@@ -33,6 +33,7 @@
 </head>
 <body data-mode="lens">
   <!-- class="lens-only" / "delens-only": shown in one mode only.
+       class="upload-only": shown when the source is the user's own picture.
        data-info="some-id": an i button that opens the explanation with that id. -->
   <div id="app">
     <header>
@@ -152,6 +153,11 @@
             <label for="size">Size</label>
             <span><output for="size"></output>&Prime;</span>
             <input type="range" id="size" min="0.2" max="4" step="0.1" value="1.2">
+          </div>
+          <div class="slider upload-only">
+            <label for="edge">Edge blend</label>
+            <span><output for="edge"></output></span>
+            <input type="range" id="edge" min="0" max="1" step="0.01" value="0">
           </div>
         </section>
 
