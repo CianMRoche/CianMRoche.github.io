@@ -28,10 +28,12 @@ const TEXTURE_SIZE = 1024;   // must be a power of two (WebGL 1 mipmaps)
 const MASS_SWEEP        = 400;   // pixels up or down for the whole range of masses
 const ANGLE_PER_PIXEL   = 0.5;   // degrees
 const ELLIPTICITY_SWEEP = 300;   // pixels for the whole range
-// Two fingers: how far they must pinch or twist before that one starts to count, so that
-// a pinch does not also turn the lens.
-const PINCH_START = 14;          // pixels
+// Two fingers: how far they must go before each gesture starts to count, so that a pinch
+// does not also turn the lens, and a slide (both fingers up or down) does only that.
+const PINCH_START = 0.12;        // share of the distance between the fingers
 const TWIST_START = 10;          // degrees
+const SLIDE_START = 12;          // pixels, by each finger
+const SLIDE_SWEEP = 200;         // pixels up or down for the whole range of ellipticities
 
 const $ = id => document.getElementById(id);
 const form = $('controls'), stage = $('stage'), imageView = $('image-view'), sourceView = $('source-view');
@@ -312,7 +314,7 @@ function moveLens(x, y) {
 }
 
 function hideHint(name) {
-  document.querySelectorAll(`[data-hint=${name}]`).forEach(hint => { hint.hidden = true; });
+  document.querySelectorAll(`[data-hint~=${name}]`).forEach(hint => { hint.hidden = true; });
 }
 
 // Shaping moves the sliders, and shows their new values on the picture for a moment.
@@ -322,7 +324,7 @@ function setSlider(id, v) {
   if (slider.disabled) return;
   slider.value = v;                                    // rounds to the slider's step
   slider.dispatchEvent(new Event('input', { bubbles: true }));
-  hideHint(id === 'mass' ? 'mass' : 'shape');
+  hideHint(id);
 
   if (changed.indexOf(id) < 0) changed.push(id);
   $('readout').innerHTML = changed.map(name => {
@@ -380,18 +382,29 @@ function shapeWithMouse(e) {
   if (hold.axis === 'y' && dy) addEllipticity(hold.shape, dy * $('ellipticity').max / ELLIPTICITY_SWEEP);
 }
 
-// Touch: two fingers pinch for the mass and twist for the angle.
+// Touch: two fingers pinch for the mass, twist for the angle, and slide up or down
+// together for the ellipticity. A slide excludes the other two, and they exclude it.
 const fingers = new Map();   // pointer id -> its latest event
-let pinch = null;            // { distance, direction, sizing, turning, shape }
+let pinch = null;            // the last fingerPair(), with { sizing, turning, sliding, shape }
 function fingerPair() {
   const [a, b] = Array.from(fingers.values());
   const dx = b.clientX - a.clientX, dy = a.clientY - b.clientY;
-  return { distance: Math.hypot(dx, dy), direction: Math.atan2(dy, dx) * 180 / Math.PI };
+  return { distance: Math.hypot(dx, dy), direction: Math.atan2(dy, dx) * 180 / Math.PI, heights: [-a.clientY, -b.clientY] };
 }
 function shapeWithFingers(view) {
   const pair = fingerPair(), spread = pair.distance - pinch.distance;
   const turn = ((pair.direction - pinch.direction) % 360 + 540) % 360 - 180;
-  if (pinch.sizing || Math.abs(spread) > PINCH_START) {
+  const rise = pair.heights.map((h, i) => h - pinch.heights[i]);
+
+  // In a pinch or a twist the fingers go opposite ways, or one of them stays put.
+  const together = rise[0] * rise[1] > 0 && Math.min(Math.abs(rise[0]), Math.abs(rise[1])) > SLIDE_START;
+  if (pinch.sliding || (together && !pinch.sizing && !pinch.turning)) {
+    if (pinch.sliding) addEllipticity(pinch.shape, (rise[0] + rise[1]) / 2 * $('ellipticity').max / SLIDE_SWEEP);
+    pinch.sliding = true;
+    pinch.heights = pair.heights;
+    return;
+  }
+  if (pinch.sizing || Math.abs(spread) > PINCH_START * pinch.distance) {
     // The ring's radius follows the fingers (at the default redshifts).
     if (pinch.sizing) addRoot(pinch.shape, spread / 2 * viewSize(view).scale / defaultRadius(1));
     pinch.sizing = true;
@@ -403,6 +416,17 @@ function shapeWithFingers(view) {
     pinch.direction = pair.direction;
   }
 }
+// Each finger reports its moves separately, so wait for a frame to have both. Otherwise
+// the first finger of a fast slide would look like a twist.
+let pairPending = false;
+function queueFingers(view) {
+  if (pairPending) return;
+  pairPending = true;
+  requestAnimationFrame(() => {
+    pairPending = false;
+    if (pinch && fingers.size === 2) shapeWithFingers(view);
+  });
+}
 
 let grab = null;             // { id, dx, dy }: the lens position relative to the pointer
 function press(e) {
@@ -412,7 +436,7 @@ function press(e) {
   if (touch) fingers.set(e.pointerId, e);
   if (fingers.size === 2) {
     grab = null;
-    pinch = Object.assign(fingerPair(), { sizing: false, turning: false, shape: startShaping() });
+    pinch = Object.assign(fingerPair(), { sizing: false, turning: false, sliding: false, shape: startShaping() });
   }
   if (grab || pinch || fingers.size > 1) return;
   const p = skyPosition(e, view), dx = position.x - p[0], dy = position.y - p[1];
@@ -431,13 +455,14 @@ function drag(e) {
   }
   hold = null;
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
-  if (pinch && fingers.size === 2) shapeWithFingers(view);
+  if (pinch && fingers.size === 2) queueFingers(view);
   if (!grab || e.pointerId !== grab.id) return;
   const p = skyPosition(e, view);
   if (e.type === 'pointermove') hideHint('move');
   moveLens(p[0] + grab.dx, p[1] + grab.dy);
 }
 function release(e) {
+  if (pinch && fingers.size === 2) shapeWithFingers(e.currentTarget.parentNode);   // the last moves
   fingers.delete(e.pointerId);
   if (grab && e.pointerId === grab.id) grab = null;
   if (fingers.size === 2) Object.assign(pinch, fingerPair());   // a third finger left
